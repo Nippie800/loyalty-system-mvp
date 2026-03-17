@@ -2,65 +2,104 @@
 
 import { useState } from "react";
 import { supabase } from "../../lib/supabaseClient";
+
 export default function JoinPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [joined, setJoined] = useState(false);
-
-  const cleanPhone = phone.replace(/\D/g, "");
-
-  const formattedPhone = cleanPhone.startsWith("0")
-  ? "27" + cleanPhone.slice(1)
-  : cleanPhone;
-
+  const [member, setMember] = useState<any>(null);
   const [loading, setLoading] = useState(false);
+  const [nextReward, setNextReward] = useState<any>(null);
+
   const handleSubmit = async (e: React.FormEvent) => {
-  e.preventDefault();
+    e.preventDefault();
+    setLoading(true);
 
-  const { data: existing } = await supabase
-    .from("members")
-    .select("*")
-    .eq("phone_number", phone)
-    .single();
+    // 📱 Normalize phone number
+    const cleanPhone = phone.replace(/\D/g, "");
+    const formattedPhone = cleanPhone.startsWith("0")
+      ? "27" + cleanPhone.slice(1)
+      : cleanPhone;
 
-  if (existing) {
-    setJoined(true);
-    return;
-  }
+    // 🔍 Check if member exists
+    const { data: existingMember } = await supabase
+      .from("members")
+      .select("*")
+      .eq("phone_number", formattedPhone)
+      .single();
 
-  const { data, error } = await supabase
-    .from("members")
-    .insert([
-      {
-        name,
-        phone_number: formattedPhone,
-      },
-    ]);
+    let currentMember = existingMember;
 
-  if (error) {
-    console.error("Insert error:", error);
-    alert("Something went wrong.");
-    return;
-  }
+    // 🆕 If not exists → create
+    if (!existingMember) {
+      const { data, error } = await supabase
+        .from("members")
+        .insert([
+          {
+            name,
+            phone_number: formattedPhone,
+          },
+        ])
+        .select()
+        .single();
 
-  setJoined(true);
-  setLoading(true);
-};
+      if (error) {
+        console.error(error);
+        alert("Error joining.");
+        setLoading(false);
+        return;
+      }
 
-  if (joined) {
+      currentMember = data;
+    }
+
+    // 🎁 Fetch rewards and calculate next reward
+    const { data: rewards } = await supabase
+      .from("rewards")
+      .select("*")
+      .order("points_required", { ascending: true });
+
+    if (rewards && currentMember) {
+      const next = rewards.find(
+        (r: any) => r.points_required > currentMember.points
+      );
+      setNextReward(next);
+    }
+
+    setMember(currentMember);
+    setLoading(false);
+  };
+
+  // 🎉 MEMBER PROFILE VIEW
+  if (member) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-black text-white">
         <div className="text-center space-y-4">
-          <h1 className="text-3xl font-bold">Welcome to PotAround 🌿</h1>
-          <p>Your Points: 0</p>
-          <p className="text-gray-400">
-            Show your phone number when you purchase to earn points.
+
+          <h1 className="text-3xl font-bold">
+            Welcome back {member.name} 🌿
+          </h1>
+
+          <p className="text-xl">
+            Points: {member.points}
           </p>
+
+          {nextReward && (
+            <p className="text-green-400">
+              Next Reward: {nextReward.reward_name} (
+              {nextReward.points_required} pts)
+            </p>
+          )}
+
+          <p className="text-gray-400">
+            Show your phone number in-store to earn more points.
+          </p>
+
         </div>
       </div>
     );
   }
 
+  // 📝 JOIN FORM
   return (
     <div className="min-h-screen flex items-center justify-center bg-black text-white">
       <form
@@ -70,6 +109,7 @@ export default function JoinPage() {
         <h1 className="text-2xl font-bold text-center">
           Join PotAround 🌿
         </h1>
+
         <p className="text-sm text-gray-300 text-center">
           Earn rewards and exclusive drops
         </p>
@@ -92,13 +132,13 @@ export default function JoinPage() {
           required
         />
 
-       <button
-  disabled={loading}
-  className="w-full bg-green-500 p-3 rounded-lg font-semibold disabled:opacity-50"
->
-  {loading ? "Joining..." : "Join Membership"}
-</button>
-        
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full bg-green-500 hover:bg-green-600 p-3 rounded-lg font-semibold disabled:opacity-50"
+        >
+          {loading ? "Joining..." : "Join Membership"}
+        </button>
       </form>
     </div>
   );
