@@ -9,13 +9,19 @@ export default function JoinPage() {
   const [member, setMember] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [nextReward, setNextReward] = useState<any>(null);
+  const [rewards, setRewards] = useState<any[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
+  const [hasSavedPhone, setHasSavedPhone] = useState(false);
 
-  // 🔥 Auto-fill phone if returning user
+  // 🔥 Auto-fill returning user
   useEffect(() => {
-    const savedPhone = localStorage.getItem("member_phone");
-    if (savedPhone) {
-      setPhone(savedPhone);
+    if (typeof window !== "undefined") {
+      const savedPhone = localStorage.getItem("member_phone");
+
+      if (savedPhone) {
+        setPhone(savedPhone);
+        setHasSavedPhone(true);
+      }
     }
   }, []);
 
@@ -25,17 +31,15 @@ export default function JoinPage() {
     setErrorMsg("");
 
     try {
-      // 📱 Normalize phone number
       const cleanPhone = phone.replace(/\D/g, "");
       const formattedPhone = cleanPhone.startsWith("0")
         ? "27" + cleanPhone.slice(1)
         : cleanPhone;
 
-      // Save locally (feels like login)
       localStorage.setItem("member_phone", formattedPhone);
 
-      // 🔍 Check if member exists
-      const { data: existingMember, error: fetchError } = await supabase
+      // 🔍 Find member
+      const { data: existingMember } = await supabase
         .from("members")
         .select("*")
         .eq("phone_number", formattedPhone)
@@ -43,7 +47,7 @@ export default function JoinPage() {
 
       let currentMember = existingMember;
 
-      // 🆕 Create if not exists
+      // 🆕 Create if new
       if (!existingMember) {
         const { data, error } = await supabase
           .from("members")
@@ -63,20 +67,21 @@ export default function JoinPage() {
       }
 
       // 🎁 Fetch rewards
-      const { data: rewards, error: rewardsError } = await supabase
+      const { data: rewardsData, error: rewardsError } = await supabase
         .from("rewards")
         .select("*")
         .order("points_required", { ascending: true });
 
       if (rewardsError) throw rewardsError;
 
-      if (rewards && currentMember) {
-        const next = rewards.find(
-          (r: any) => r.points_required > currentMember.points
-        );
-        setNextReward(next);
-      }
+      setRewards(rewardsData || []);
 
+      // 🎯 Find next reward
+      const next = rewardsData?.find(
+        (r: any) => r.points_required > currentMember.points
+      );
+
+      setNextReward(next || null);
       setMember(currentMember);
     } catch (err) {
       console.error(err);
@@ -107,6 +112,7 @@ export default function JoinPage() {
             Points: <span className="font-bold">{member.points}</span>
           </p>
 
+          {/* NEXT REWARD */}
           {nextReward ? (
             <>
               <p className="text-green-400 text-sm">
@@ -117,7 +123,6 @@ export default function JoinPage() {
                 {member.points} / {nextReward.points_required} points
               </p>
 
-              {/* Progress Bar */}
               <div className="w-full bg-gray-700 rounded-full h-3">
                 <div
                   className="bg-green-500 h-3 rounded-full transition-all"
@@ -126,10 +131,37 @@ export default function JoinPage() {
               </div>
             </>
           ) : (
-            <p className="text-green-400 text-sm">
-              🎉 You unlocked all rewards!
-            </p>
+            rewards.length > 0 && (
+              <p className="text-green-400 text-sm">
+                🎉 All rewards unlocked!
+              </p>
+            )
           )}
+
+          {/* 🏆 REWARDS LIST */}
+          <div className="text-left mt-4 space-y-2">
+            <p className="text-sm font-semibold text-gray-300">
+              Rewards
+            </p>
+
+            {rewards.map((reward) => {
+              const unlocked = member.points >= reward.points_required;
+
+              return (
+                <div
+                  key={reward.id}
+                  className={`flex justify-between text-sm p-2 rounded-lg ${
+                    unlocked
+                      ? "bg-green-500/20 text-green-400"
+                      : "bg-white/5 text-gray-400"
+                  }`}
+                >
+                  <span>{reward.reward_name}</span>
+                  <span>{reward.points_required} pts</span>
+                </div>
+              );
+            })}
+          </div>
 
           <p className="text-gray-400 text-xs">
             Show your phone number in-store to earn points.
@@ -138,6 +170,9 @@ export default function JoinPage() {
           <button
             onClick={() => {
               setMember(null);
+              localStorage.removeItem("member_phone");
+              setHasSavedPhone(false);
+              setPhone("");
             }}
             className="text-xs text-gray-500 underline"
           >
@@ -163,8 +198,7 @@ export default function JoinPage() {
           Earn rewards & exclusive drops
         </p>
 
-        {/* Show name only if new user */}
-        {!localStorage.getItem("member_phone") && (
+        {!hasSavedPhone && (
           <input
             type="text"
             placeholder="Name"
